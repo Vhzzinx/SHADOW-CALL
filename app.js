@@ -189,6 +189,13 @@ async function publicRooms() {
       row.append(info, join); list.append(row);
     }
   } catch (e) {
+    if (location.hostname === 'vhzzinx.github.io' && !call) {
+      const entry = new URL('https://shadow-live.onrender.com/');
+      const code = new URL(location.href).searchParams.get('sala');
+      if (code && /^[A-Z0-9]{8}$/i.test(code)) entry.searchParams.set('sala',code);
+      location.replace(entry.href);
+      return;
+    }
     if (request === publicRequest) $('publicRooms').replaceChildren(make('p', e.message, 'empty-state'));
   } finally { if (request === publicRequest) $('refreshRooms').disabled = false; }
 }
