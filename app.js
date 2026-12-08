@@ -541,7 +541,10 @@ $('fullscreenBtn').onclick = async () => {
 };
 $('copyInvite').onclick = async () => {
   if (!call) return;
-  const url = new URL(location.pathname,location.origin); url.searchParams.set('sala',call.code);
+  const url = new URL(location.pathname,location.origin);
+  if (['vhzzinx.github.io','shadow-live.onrender.com'].includes(location.hostname)) {
+    url.href = 'https://shadow-live.onrender.com/convite/' + call.code;
+  } else url.searchParams.set('sala',call.code);
   try { await navigator.clipboard.writeText(url.href); notice('Convite copiado para compartilhar no Discord.'); }
   catch { window.prompt('Copie este convite para compartilhar:',url.href); }
 };
@@ -576,6 +579,7 @@ publicRooms();
 setInterval(() => { if (!document.hidden && !call && !draft && !$('refreshRooms').disabled) publicRooms(); },15000);
 const invite = new URL(location.href).searchParams.get('sala');
 if (invite) checkCode(invite);
+else if (new URL(location.href).searchParams.get('criar') === '1') openDraft();
 
 // Chromium and Firefox emit streaming WebM. Keep complete encoded blocks so
 // exports can begin at a keyframe with fresh cluster timestamps.
