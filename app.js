@@ -299,6 +299,18 @@ function render(s) {
   for (const [kind,id] of [['mic','micBtn'],['camera','camBtn'],['screen','screenBtn']]) bindPressed(id,!!local[kind]);
   $('screenBtn').title = local.screen ? 'Encerrar transmissão':'Transmitir tela';
   $('screenBtn').querySelector('span').textContent = local.screen ? 'Parar transmissão':'Transmitir tela';
+  const grid = document.querySelector('.voice-grid');
+  const destination = document.querySelector(s.focus ? '.roster-slot' : '.call-body');
+  if (grid.parentElement !== destination) {
+    const next = s.focus ? null : document.querySelector('.call-controls');
+    if (destination.moveBefore) destination.moveBefore(grid,next);
+    else {
+      destination.insertBefore(grid,next);
+      for (const el of grid.querySelectorAll('audio,video')) {
+        if (el.srcObject) el.play().catch(() => { if (!el.muted) s.audioUnlock.hidden = false; });
+      }
+    }
+  }
   $('participants').classList.toggle('compact',!!s.focus);
 }
 function watchTrack(s,kind,stream) {
@@ -440,7 +452,8 @@ async function join(event) {
     $('lobby').hidden = true; $('room').hidden = false;
     $('roomTitle').textContent = body.name || 'Sala ' + s.code; $('roomCode').textContent = s.code;
     $('roomStatus').textContent = 'Conectando…'; $('moderation').hidden = !s.owner;
-    $('chatPanel').hidden = true; $('chatBtn').classList.remove('unread'); bindPressed('chatBtn',false);
+    $('chatPanel').hidden = !matchMedia('(min-width: 860px)').matches;
+    $('chatBtn').classList.remove('unread'); bindPressed('chatBtn',!$('chatPanel').hidden);
     $('chatInput').value = ''; $('messages').replaceChildren();
     const url = new URL(location.href); url.searchParams.set('sala',s.code); history.replaceState(null,'',url);
     render(s); poll(s);
