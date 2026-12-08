@@ -67,3 +67,39 @@ dialog{width:min(450px,calc(100% - 28px));max-height:92dvh;border:1px solid #493
 .call-body .participant-media {height:112px;}
 }
 
+/* A cidade emoldura a sala. A arte fica fora da camada de vídeo. */
+body:has(#room:not([hidden])) {
+  background: #121020 url("./noite-shadow.webp") center bottom / cover no-repeat fixed;
+}
+body:has(#room:not([hidden])) .top {background:#101019ee;}
+body:has(#room:not([hidden])) :is(.top-inner,#room,.foot) {
+  width:min(1520px,calc(100% - clamp(28px,16vw,330px)));
+}
+#room:not([hidden]) {
+  padding:clamp(15px,1.6vw,28px);
+  margin-top:clamp(12px,2vh,25px);
+  background:linear-gradient(150deg,#110f19ee,#12101be3);
+  border:1px solid #9881c026;
+  border-radius:16px;
+  box-shadow:0 16px 56px #07051050;
+}
+body:has(#room:not([hidden])) .foot {background:#100d18dd;border-radius:10px;padding:12px 18px;color:#b9aec8;}
+.participant-media {position:relative;isolation:isolate;}
+.call-body .participant-media:has(.avatar:not([hidden]))::before {
+  content:"";position:absolute;inset:0;z-index:-1;
+  background:url("./simbolo-shadow.svg") center / auto 85% no-repeat;
+  opacity:.095;pointer-events:none;
+}
+.participant.speaking .avatar {border-color:#dfb5ff;box-shadow:0 0 0 3px #945be655,0 0 22px #9b5dff66;}
+@media(max-width:859px) {
+  body:has(#room:not([hidden])) :is(.top-inner,#room,.foot) {width:calc(100% - 24px);}
+  #room:not([hidden]) {padding:12px;}
+}
+@media(max-width:620px) {
+  body:has(#room:not([hidden])) {background-attachment:scroll;background-position:17% bottom;}
+  #room:not([hidden]) {margin-bottom:55px;}
+}
+#liveSound {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:8px 12px;background:#17131d;}
+#liveSound label {display:flex;align-items:center;gap:8px;color:#d4c9df;font-size:.9rem;}
+#liveVolume {max-width:110px;}
+.sound-note {padding:12px 14px;margin:8px 0;background:#29212f;color:#f0dbff;border-radius:8px;}

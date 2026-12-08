@@ -74,7 +74,7 @@ async function capture(kind) {
   if (!devices?.getUserMedia) throw new Error('A captura exige HTTPS ou localhost e um navegador compatível.');
   if (kind === 'screen') {
     if (!devices.getDisplayMedia) throw new Error('Este navegador permite assistir. Para transmitir, use um computador compatível.');
-    return devices.getDisplayMedia({video:true, audio:true});
+    return devices.getDisplayMedia({video:true, audio:true, systemAudio:'include', windowAudio:'window'});
   }
   return devices.getUserMedia(kind === 'mic'
     ? {audio:{echoCancellation:true, noiseSuppression:true}, video:false}
@@ -212,9 +212,14 @@ function activeStage(s) {
   $('stage').hidden = !p;
   const video = $('stageVideo');
   video.muted = !p || p.id === s.id;
+  const remote = p && p.id !== s.id;
+  $('liveSound').hidden = !remote;
+  const hasSound = local.screen?.getAudioTracks().some(track => track.readyState === 'live');
+  $('shareSoundHint').hidden = !local.screen || hasSound;
   if (p) {
     $('stageTitle').textContent = 'Tela de ' + p.nick;
-    video.volume = s.volumes.get(p.id) ?? 1;
+    video.volume = s.screenVolumes.get(p.id) ?? 1;
+    $('liveVolume').value = Math.round(video.volume * 100);
   }
   play(video, p ? (p.id === s.id ? local.screen : s.streams.get(p.id)?.screen) : null, s);
 }
@@ -241,7 +246,6 @@ function participant(s,p) {
     volume.oninput = () => {
       const v = Number(volume.value) / 100;
       s.volumes.set(p.id,v); audio.volume = v;
-      if (s.focus === p.id) $('stageVideo').volume = v;
     };
     card.append(volume);
     const kick = make('button','Remover','remove-peer');
@@ -426,7 +430,7 @@ async function join(event) {
     session = await api(d.code ? '/' + d.code + '/join' : '',body);
     const s = call = {...session, peers:[{id:session.id,nick,...flags()}], ownerId:session.owner ? session.id:null,
       cards:new Map(), screenCards:new Map(), streams:new Map(), volumes:new Map(), speaking:new Set(),
-      busy:new Set(), cursor:0, focus:null, locked:false, stateDirty:false};
+      busy:new Set(), screenVolumes:new Map(), cursor:0, focus:null, locked:false, stateDirty:false};
     const unlock = s.audioUnlock = make('button','Ativar áudio da sala','audio-unlock');
     unlock.hidden = true; $('roomStatus').after(unlock);
     unlock.onclick = async () => {
@@ -495,6 +499,28 @@ $('chatForm').onsubmit = async e => {
   input.readOnly = true;
   try { await action(s,'chat',{text}); if (call === s) input.value = ''; }
   catch (error) { notice(error.message); } finally { input.readOnly = false; }
+};
+function playLiveSound() {
+  const s = call;
+  if (!s?.focus || s.focus === s.id) return;
+  const video = $('stageVideo');
+  if (!video.srcObject) return;
+  video.muted = false;
+  video.play().catch(() => notice('O navegador bloqueou o som. Clique em Ouvir transmissão novamente.'));
+}
+$('listenLive').onclick = () => {
+  if (!call?.focus) return;
+  if (Number($('liveVolume').value) === 0) {
+    $('liveVolume').value = 100;
+    $('liveVolume').oninput();
+  } else playLiveSound();
+};
+$('liveVolume').oninput = () => {
+  if (!call?.focus) return;
+  const volume = Number($('liveVolume').value) / 100;
+  call.screenVolumes.set(call.focus,volume);
+  $('stageVideo').volume = volume;
+  playLiveSound();
 };
 $('fullscreenBtn').onclick = async () => {
   try {

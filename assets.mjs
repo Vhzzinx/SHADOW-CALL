@@ -1,6 +1,7 @@
 export const pages = {
   '/': ['index.html','text/html'],
   '/banner-shadow.webp': ['banner-shadow.webp','image/webp'],
+  '/noite-shadow.webp': ['noite-shadow.webp','image/webp'],
   '/simbolo-shadow.svg': ['simbolo-shadow.svg','image/svg+xml'],
   '/style.css': ['style.css','text/css'],
   '/app.js': ['app.js','text/javascript'],
