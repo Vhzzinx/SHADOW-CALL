@@ -176,6 +176,9 @@ async function publicRooms() {
   try {
     const {rooms,online} = await api('');
     if (request !== publicRequest) return;
+    const indicator = $('onlineTotal');
+    indicator.hidden = !Number.isInteger(online);
+    if (!indicator.hidden) indicator.textContent = online + ' online';
     const list = $('publicRooms');
     list.replaceChildren();
     if (!rooms.length) list.append(make('p', 'Nenhuma sala pública aberta agora.', 'empty-state'));
@@ -190,7 +193,7 @@ async function publicRooms() {
     }
   } catch (e) {
     if (request !== publicRequest) return;
-    onlineTotal.hidden = true;
+    $('onlineTotal').hidden = true;
     if (location.hostname === 'vhzzinx.github.io' && !call) {
       const entry = new URL('https://shadow-live.onrender.com/');
       const code = new URL(location.href).searchParams.get('sala');
@@ -570,7 +573,7 @@ window.addEventListener('pagehide',() => {
 });
 window.addEventListener('pageshow',e => { if (e.persisted) location.reload(); });
 publicRooms();
-setInterval(() => { if (!document.hidden && !call && !draft && !refreshRooms.disabled) publicRooms(); },15000);
+setInterval(() => { if (!document.hidden && !call && !draft && !$('refreshRooms').disabled) publicRooms(); },15000);
 const invite = new URL(location.href).searchParams.get('sala');
 if (invite) checkCode(invite);
 
