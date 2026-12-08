@@ -39,9 +39,10 @@ async function api(path, body, session, options = {}) {
   if (session) headers.Authorization = 'Bearer ' + session.token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const abort = new AbortController();
-  const timeout = setTimeout(() => abort.abort(), 12000);
+  const timeout = setTimeout(() => abort.abort(), session ? 12000 : 90000);
   try {
-    const origin = document.querySelector('meta[name="shadow-api"]')?.content || location.origin;
+    const defaultOrigin = location.hostname === 'vhzzinx.github.io' ? 'https://shadow-live.onrender.com' : location.origin;
+    const origin = document.querySelector('meta[name="shadow-api"]')?.content || defaultOrigin;
     const response = await fetch(origin + '/api/rooms' + path, {
       method:body === undefined ? 'GET':'POST', headers,
       cache:'no-store', body:body === undefined ? undefined:JSON.stringify(body),
