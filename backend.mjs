@@ -85,7 +85,8 @@ async function handle(request,env) {
   } else if (request.method !== 'POST') reject(405,'Método inválido.');
   if (!action && request.method === 'GET') {
     const {results} = await q("SELECT r.code,r.name,r.locked,r.password_hash IS NOT NULL AS hasPassword,count(p.id) AS count FROM rooms r JOIN peers p ON p.room=r.code AND p.seen>=? WHERE r.visibility='public' AND r.closed=0 GROUP BY r.code ORDER BY r.created DESC LIMIT 100",cutoff).all();
-    return json({rooms:results.map(r=>({...r,locked:!!r.locked,hasPassword:!!r.hasPassword}))});
+    const {online} = await q("SELECT count(*) AS online FROM peers p JOIN rooms r ON r.code=p.room WHERE r.closed=0 AND p.seen>=?",cutoff).first();
+    return json({online,rooms:results.map(r=>({...r,locked:!!r.locked,hasPassword:!!r.hasPassword}))});
   }
   const data = request.method === 'POST' ? await body(request) : {};
   if (!action || action === 'join') {

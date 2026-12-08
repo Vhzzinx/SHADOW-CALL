@@ -116,3 +116,31 @@ body:has(#room:not([hidden])) .foot {background:#100d18dd;border-radius:10px;pad
  .capture-actions{width:100%}
  .capture-actions button:not(#disableClips){flex:1}
 }
+body:has(#lobby:not([hidden])){background:linear-gradient(180deg,#100b19cf,#151021e8),url('./noite-shadow.webp') center bottom/cover fixed}
+body:has(#lobby:not([hidden])) :is(.top-inner,#lobby,.foot){width:min(1660px,87%)}
+body:has(#lobby:not([hidden])) .top{background:#100d18b8}
+#onlineTotal{color:#ded6ea;font-size:.85rem;margin-left:auto;margin-right:24px;white-space:nowrap}
+#onlineTotal::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#74e99d;margin-right:7px}
+body:has(#room:not([hidden])) #onlineTotal{display:none}
+#lobby .hero-content{width:min(65%,820px);padding:clamp(28px,3.5vw,60px)}
+#lobby .hero h1{font-size:clamp(3rem,5.3vw,6.2rem);letter-spacing:-.065em;margin:clamp(25px,3vw,50px) 0 18px}
+#lobby .hero p{max-width:44ch}
+.lobby-actions{display:flex;align-items:flex-end;flex-wrap:wrap;gap:16px;margin-top:30px}
+.lobby-actions .primary{margin:0}
+.lobby-actions #joinForm{display:grid;gap:6px;min-width:0;max-width:100%}
+#joinForm label{font-size:.82rem;font-weight:650}
+#joinForm>div{display:flex;gap:4px;min-width:0}
+#joinForm input{width:clamp(110px,15vw,250px)}
+#lobby .lobby-grid{grid-template-columns:1fr}
+#publicRooms .empty-state{padding:22px}
+#publicRooms .empty-state:only-child::before{content:"";display:block;width:30px;height:23px;border:1.5px solid #b290dc;border-radius:55% 55% 55% 15%;margin:0 auto 10px;background:linear-gradient(90deg,transparent 26%,#ad84d2 26% 32%,transparent 32% 45%,#ad84d2 45% 51%,transparent 51% 64%,#ad84d2 64% 70%,transparent 70%) center/100% 7px no-repeat}
+@media(max-width:760px){
+ body:has(#lobby:not([hidden])) :is(.top-inner,#lobby,.foot){width:calc(100% - 24px)}
+ #onlineTotal{margin-right:0}
+ body:has(#lobby:not([hidden])) .top-sign{display:none}
+ #lobby .hero-content{width:100%;padding:135px 20px 23px}
+ #lobby .hero:before{background:linear-gradient(0deg,#161021 15%,#161021ef 54%,#16102122 100%)}
+ #lobby .hero h1{font-size:clamp(2.6rem,10vw,4rem);margin:15px 0}
+ .lobby-actions{gap:14px;margin-top:22px}
+ #joinForm input{width:100%}
+}
