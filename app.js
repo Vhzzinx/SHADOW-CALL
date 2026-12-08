@@ -279,7 +279,7 @@ function render(s) {
     const speaking = p.mic && s.speaking.has(p.id);
     node.card.classList.toggle('speaking',speaking);
     node.state.textContent = [speaking ? 'Falando' : p.mic ? 'Microfone ligado':'Microfone desligado',
-      p.screen ? 'Ao vivo':'', s.ownerId === p.id ? 'Dono':''].filter(Boolean).join(' · ');
+      p.screen ? 'Ao vivo':'', s.ownerId === p.id ? 'Dono':'', s.captureStates?.get(p.id)].filter(Boolean).join(' · ');
   }
   const screens = s.peers.filter(p => p.screen);
   if (!screens.some(p => p.id === s.focus)) s.focus = screens[0]?.id || null;
@@ -300,6 +300,7 @@ function render(s) {
   }
   $('streams').hidden = screens.length === 0;
   activeStage(s);
+  updateCapture(s);
   for (const [kind,id] of [['mic','micBtn'],['camera','camBtn'],['screen','screenBtn']]) bindPressed(id,!!local[kind]);
   $('screenBtn').title = local.screen ? 'Encerrar transmissão':'Transmitir tela';
   $('screenBtn').querySelector('span').textContent = local.screen ? 'Parar transmissão':'Transmitir tela';
@@ -389,7 +390,9 @@ async function poll(s) {
       for (const event of result.events) {
         if (event.seq <= s.cursor) continue;
         if (event.type === 'signal' && s.peers.some(p => p.id === event.from)) {
-          try { await s.media.signal(event.from,event.payload); }
+          if (typeof event.payload?.captureStatus === 'string') {
+            (s.captureStates ??= new Map()).set(event.from,event.payload.captureStatus.slice(0,64)); render(s);
+          } else try { await s.media.signal(event.from,event.payload); }
           catch { if (call === s) notice('Falha ao negociar a mídia com um participante.'); }
         } else if (event.type === 'chat') appendChat(s,event);
         s.cursor = event.seq;
@@ -471,6 +474,7 @@ async function join(event) {
 }
 function leaveLocal(s) {
   if (s !== call) return;
+  stopCapture(s);
   call = null; s.media?.close(); clearLocal(); s.audioUnlock?.remove();
   for (const el of $('room').querySelectorAll('video,audio')) el.srcObject = null;
   $('participants').replaceChildren(); $('streams').replaceChildren(); $('stage').hidden = true;
@@ -557,7 +561,8 @@ window.addEventListener('pagehide',() => {
   const s = call;
   if (s) {
     api('/' + s.code + '/leave',{},s,{keepalive:true}).catch(() => {});
-    call = null; s.media.close();
+    stopCapture(s);
+  call = null; s.media.close();
   }
   clearLocal();
 });
@@ -565,3 +570,174 @@ window.addEventListener('pageshow',e => { if (e.persisted) location.reload(); })
 publicRooms();
 const invite = new URL(location.href).searchParams.get('sala');
 if (invite) checkCode(invite);
+
+// Chromium and Firefox emit streaming WebM. Keep complete encoded blocks so
+// exports can begin at a keyframe with fresh cluster timestamps.
+function ebmlField(bytes, offset) {
+  function width(i, limit) {
+    for (let n=1; n<=limit; n++) if (bytes[i] & (256 >> n)) return n;
+    return 0;
+  }
+  const idWidth=width(offset,4), sizeAt=offset+idWidth, n=width(sizeAt,8);
+  if (!idWidth || !n || sizeAt+n>bytes.length) return null;
+  let id=0, size=bytes[sizeAt] & (255 >> n);
+  for (let i=0;i<idWidth;i++) id=id*256+bytes[offset+i];
+  for (let i=1;i<n;i++) size=size*256+bytes[sizeAt+i];
+  return {id,size,start:sizeAt+n};
+}
+function ebmlChildren(bytes) {
+  const fields=[];
+  for(let i=0;i<bytes.length;) {
+    const f=ebmlField(bytes,i);
+    if (!f || f.start+f.size>bytes.length) break;
+    fields.push([f.id,bytes.subarray(f.start,f.start+f.size)]); i=f.start+f.size;
+  }
+  return fields;
+}
+const unsigned = bytes => bytes.reduce((total,b)=>total*256+b,0);
+class ReplayWindow {
+  pending=new Uint8Array(); header=[]; blocks=[]; clusterTime=0; tickMs=1;
+  push(chunk) {
+    const bytes=new Uint8Array(this.pending.length+chunk.length);
+    bytes.set(this.pending); bytes.set(chunk,this.pending.length);
+    let i=0;
+    while(i<bytes.length) {
+      const f=ebmlField(bytes,i); if(!f) break;
+      if(f.id===0x18538067 || f.id===0x1f43b675) {
+        if(f.id===0x18538067) this.header.push(new Uint8Array([0x18,0x53,0x80,0x67,0xff]));
+        i=f.start; continue;
+      }
+      const end=f.start+f.size; if(end>bytes.length) break;
+      const data=bytes.subarray(f.start,end);
+      if([0x1a45dfa3,0x1549a966,0x1654ae6b].includes(f.id)) {
+        this.header.push(bytes.slice(i,end));
+        if(f.id===0x1549a966) for(const [id,value] of ebmlChildren(data)) {
+          if(id===0x2ad7b1) this.tickMs=unsigned(value)/1e6;
+        }
+        if(f.id===0x1654ae6b) for(const [id,entry] of ebmlChildren(data)) {
+          const track=new Map(ebmlChildren(entry));
+          if(id===0xae && unsigned(track.get(0x83)||[])===1) this.video=unsigned(track.get(0xd7));
+        }
+      } else if(f.id===0xe7) this.clusterTime=unsigned(data);
+      else if(f.id===0xa3 || f.id===0xa0) {
+        const group=f.id===0xa0?new Map(ebmlChildren(data)):null;
+        const block=group?group.get(0xa1):data;
+        if(!block || block.length<4){i=end;continue;}
+        const frame=block.slice();
+        if(group && !group.has(0xfb))frame[3]|=128;
+        const rel=new DataView(frame.buffer,frame.byteOffset).getInt16(1);
+        const time=this.clusterTime+rel;
+        this.blocks.push({time,key:(frame[0]&127)===this.video && !!(frame[3]&128),data:frame});
+      }
+      i=end;
+    }
+    this.pending=bytes.slice(i);
+    const cutoff=(this.blocks.at(-1)?.time||0)-35000/this.tickMs;
+    let drop=0; while(drop<this.blocks.length && this.blocks[drop].time<cutoff) drop++;
+    if(drop) this.blocks.splice(0,drop);
+  }
+  export() {
+    const cutoff=(this.blocks.at(-1)?.time||0)-30000/this.tickMs;
+    const start=this.blocks.findIndex(b=>b.key && b.time>=cutoff);
+    if(start<0) throw Error('Aguarde alguns segundos para salvar o primeiro clipe.');
+    const base=this.blocks[start].time, parts=[...this.header];
+    let cluster=-Infinity;
+    for (const block of this.blocks.slice(start)) {
+      const time=Math.max(0,block.time-base);
+      if(time-cluster>30000 || cluster===-Infinity) {
+        cluster=time;
+        parts.push(Uint8Array.of(0x1f,0x43,0xb6,0x75,0xff,0xe7,0x84,time>>>24,time>>>16,time>>>8,time));
+      }
+      const n=block.data.length;
+      parts.push(Uint8Array.of(0xa3,0x10|(n>>>24),n>>>16,n>>>8,n,block.data[0],(time-cluster)>>>8,time-cluster),block.data.subarray(3));
+    }
+    return new Blob(parts,{type:'video/webm'});
+  }
+}
+function saveVideo(blob,kind) {
+  if(!blob.size) {notice('Nenhum quadro de vídeo foi recebido.');return;}
+  const url=URL.createObjectURL(blob), link=document.createElement('a');
+  link.href=url; link.download='SHADOW-'+kind+'-'+new Date().toISOString().replace(/[:.]/g,'-')+(blob.type.includes('mp4')?'.mp4':'.webm');
+  document.body.append(link); link.click(); link.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function stopCapture(s) {
+  const c=s.capture; if(!c) return;
+  s.capture=null;
+  for(const rec of [c.full,c.replay]) if(rec && rec.state!=='inactive') rec.stop();
+  for(const node of c.sources.values()) node.disconnect();
+  c.mix.disconnect(); c.mix.stream.getTracks().forEach(t=>t.stop());
+}
+function updateCapture(s) {
+  const video=$('stageVideo').srcObject?.getVideoTracks()[0];
+  if(s.capture && (s.focus!==s.capture.focus || video!==s.capture.video || video.readyState==='ended')) stopCapture(s);
+  const c=s.capture;
+  if(c) {
+    const screen=$('stageVideo').srcObject;
+    const sources=[screen,...s.peers.filter(p=>p.mic).map(p=>p.id===s.id?local.mic:s.streams.get(p.id)?.camera)];
+    const tracks=new Set(sources.flatMap(stream=>stream?.getAudioTracks()||[]).filter(t=>t.readyState==='live'));
+    for(const [track,node] of c.sources) if(!tracks.has(track)) {node.disconnect();c.sources.delete(track);}
+    for(const track of tracks) if(!c.sources.has(track)) {
+      const node=s.media.audio.createMediaStreamSource(new MediaStream([track]));
+      node.connect(c.mix); c.sources.set(track,node);
+    }
+  }
+  const status=[c?.full?'Gravação ativa':'',c?.replay?'Clipes ativos':''].filter(Boolean).join(' · ');
+  (s.captureStates??=new Map()).set(s.id,status);
+  s.captureSent??=new Map();
+  for(const p of s.peers) if(p.id!==s.id && (s.captureSent.get(p.id)||'')!==status) {
+    s.captureSent.set(p.id,status);
+    action(s,'signal',{to:p.id,payload:{captureStatus:status}}).catch(()=>{if(s.captureSent.get(p.id)===status)s.captureSent.set(p.id,'?');});
+  }
+  $('recordCall').textContent=c?.full?'⏹ Salvar gravação':'⏺ Gravar';
+  $('recordCall').setAttribute('aria-pressed',String(!!c?.full));
+  $('clipCall').textContent=c?.replay?'✂ Clipar 30s':'✂ Ativar clipes';
+  $('disableClips').hidden=!c?.replay;
+}
+function recordingFormat(replay) {
+  const formats=['video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus'];
+  if(!replay) formats.push('video/mp4','video/webm');
+  return formats.find(t=>window.MediaRecorder?.isTypeSupported(t));
+}
+function captureAction(mode) {
+  const s=call; if(!s) return;
+  try {
+    let c=s.capture;
+    if(mode==='disable' || (mode==='full' && c?.full)) {
+      const key=mode==='disable'?'replay':'full';
+      if(c?.[key]) {c[key].stop();c[key]=null;}
+    } else if(mode==='replay' && c?.replay) {
+      saveVideo(c.buffer.export(),'clipe'); return;
+    } else {
+      const mimeType=recordingFormat(mode==='replay'), ctx=s.media.audio;
+      if(!mimeType || !ctx) throw Error('Este navegador não oferece este recurso. Tente no Chrome ou Edge atualizado.');
+      const video=$('stageVideo').srcObject?.getVideoTracks()[0];
+      if(!video || video.muted || video.readyState!=='live') throw Error('Aguarde a imagem da transmissão.');
+      ctx.resume().catch(()=>notice('Toque na página para liberar o áudio.'));
+      if(!c) {
+        c=s.capture={focus:s.focus,video,sources:new Map(),mix:ctx.createMediaStreamDestination()};
+        updateCapture(s);
+      }
+      const stream=new MediaStream([video,...c.mix.stream.getAudioTracks()]);
+      const rec=new MediaRecorder(stream,{mimeType,videoBitsPerSecond:2500000,videoKeyFrameIntervalDuration:1000});
+      if(mode==='full') {
+        const chunks=[];
+        rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+        rec.onstop=()=>saveVideo(new Blob(chunks,{type:rec.mimeType}),'gravacao');
+      } else {
+        const buffer=c.buffer=new ReplayWindow(); let queue=Promise.resolve();
+        rec.ondataavailable=e=>{queue=queue.then(async()=>buffer.push(new Uint8Array(await e.data.arrayBuffer()))).catch(()=>notice('Falha ao preparar o clipe.'));};
+      }
+      rec.onerror=()=>notice('O navegador interrompeu a captura.');
+      rec.addEventListener('stop',()=>{if(s.capture===c && c[mode]===rec){c[mode]=null;if(!c.full&&!c.replay)stopCapture(s);render(s);}});
+      rec.start(500); c[mode]=rec;
+    }
+    if(c && !c.full && !c.replay) stopCapture(s);
+  } catch(e) {
+    if(s.capture && !s.capture.full && !s.capture.replay)stopCapture(s);
+    notice(e.message);
+  }
+  render(s);
+}
+$('recordCall').onclick=()=>captureAction('full');
+$('clipCall').onclick=()=>captureAction('replay');
+$('disableClips').onclick=()=>captureAction('disable');
