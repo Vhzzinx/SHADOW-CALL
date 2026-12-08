@@ -1,0 +1,5 @@
+.git
+.env
+turnserver.conf
+*.sqlite*
+dist

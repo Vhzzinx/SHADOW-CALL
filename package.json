@@ -1,0 +1,14 @@
+{
+  "name": "shadow-live",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env serve.mjs",
+    "build": "node pages-build.mjs"
+  }
+}
+

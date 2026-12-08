@@ -1,0 +1,37 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      PAGES_ORIGIN: ${PAGES_ORIGIN:-}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
+      STUN_URLS: ${STUN_URLS:-}
+    volumes:
+      - rooms:/data
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Defina DOMAIN no arquivo .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      - app
+  relay:
+    image: coturn/coturn:latest
+    profiles: [relay]
+    network_mode: host
+    user: "${TURN_UID:-0}"
+    restart: unless-stopped
+    command: ["-c", "/etc/coturn/shadow.conf", "--log-file=stdout"]
+    volumes:
+      - ./turnserver.conf:/etc/coturn/shadow.conf:ro
+volumes:
+  rooms:
+  certificates:
+

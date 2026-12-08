@@ -1,0 +1,6 @@
+{$DOMAIN} {
+    reverse_proxy app:3780 {
+        header_up X-Real-IP {remote_host}
+    }
+}
+
